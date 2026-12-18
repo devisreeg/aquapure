@@ -1,0 +1,221 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function userData() {
+      return get(userDocPath()).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'admin' ||
+        (hasUserDoc() && userData().role == 'admin')
+      );
+    }
+
+    function isApprovedDealer() {
+      return hasUserDoc() &&
+        userData().role == 'dealer' &&
+        userData().dealerStatus == 'approved';
+    }
+
+    function uniqueOrderProductIds(items) {
+      return (items.size() < 2 || items[0].productId != items[1].productId)
+        && (items.size() < 3 || (items[0].productId != items[2].productId && items[1].productId != items[2].productId))
+        && (items.size() < 4 || (items[0].productId != items[3].productId && items[1].productId != items[3].productId && items[2].productId != items[3].productId));
+    }
+
+    function isValidOrderItem(item, orderId) {
+      let prodBefore = get(/databases/$(database)/documents/products/$(item.productId)).data;
+      let prodAfter = getAfter(/databases/$(database)/documents/products/$(item.productId)).data;
+      return item is map
+        && item.keys().hasOnly(['productId', 'name', 'unitPrice', 'qty', 'subtotal'])
+        && item.keys().size() == 5
+        && item.productId is string
+        && item.productId.size() > 0
+        && item.name is string
+        && item.qty is int
+        && item.qty >= 1
+        && item.unitPrice is number
+        && item.unitPrice > 0
+        && item.subtotal is number
+        && prodBefore.isActive == true
+        && item.name == prodBefore.name
+        && item.unitPrice == prodBefore.price
+        && item.subtotal == item.unitPrice * item.qty
+        && prodAfter.stock == prodBefore.stock - item.qty
+        && prodAfter.lastOrderId == orderId;
+    }
+
+    function allOrderItemsValid(items, orderId) {
+      return isValidOrderItem(items[0], orderId)
+        && (items.size() < 2 || isValidOrderItem(items[1], orderId))
+        && (items.size() < 3 || isValidOrderItem(items[2], orderId))
+        && (items.size() < 4 || isValidOrderItem(items[3], orderId));
+    }
+
+    function expectedOrderTotal(items) {
+      return items[0].subtotal
+        + (items.size() >= 2 ? items[1].subtotal : 0)
+        + (items.size() >= 3 ? items[2].subtotal : 0)
+        + (items.size() >= 4 ? items[3].subtotal : 0);
+    }
+
+    function isOrderStockDecrement(prevData, nextData) {
+      let orderAfter = getAfter(/databases/$(database)/documents/orders/$(nextData.lastOrderId)).data;
+      return isSignedIn()
+        && prevData.isActive == true
+        && nextData.diff(prevData).affectedKeys().hasOnly(['stock', 'lastOrderId', 'updatedAt'])
+        && nextData.stock is int
+        && nextData.stock >= 0
+        && nextData.stock < prevData.stock
+        && nextData.updatedAt == request.time
+        && nextData.lastOrderId is string
+        && nextData.lastOrderId.size() > 0
+        && orderAfter.userId == request.auth.uid
+        && orderAfter.status == 'pending'
+        && orderAfter.createdAt == request.time;
+    }
+
+    // Users collection: self-registration for customer/dealer only; no self-promotion
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['customer', 'dealer']
+        && (
+          (request.resource.data.role == 'customer' && request.resource.data.dealerStatus == null) ||
+          (request.resource.data.role == 'dealer' && request.resource.data.dealerStatus == 'pending')
+        );
+
+      allow update: if isAdmin() || (
+        isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.dealerStatus == resource.data.dealerStatus
+      );
+
+      allow delete: if isAdmin();
+
+      // Customer wishlist: strictly owner-only
+      match /wishlist/{productId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.productId == productId
+          && request.resource.data.name is string
+          && request.resource.data.price is number;
+      }
+
+      // Customer saved addresses: strictly owner-only with required fields
+      match /addresses/{addressId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasAll([
+            'label', 'name', 'phone', 'line1', 'city', 'state', 'pincode', 'isDefault'
+          ])
+          && request.resource.data.label in ['Home', 'Work', 'Other']
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 2
+          && request.resource.data.phone is string
+          && request.resource.data.line1 is string
+          && request.resource.data.city is string
+          && request.resource.data.state is string
+          && request.resource.data.pincode is string
+          && request.resource.data.isDefault is bool;
+      }
+    }
+
+    // Public/customer catalog: active products readable; admin can mutate;
+    // signed-in users may decrement stock ONLY in the same transaction creating their pending order
+    match /products/{productId} {
+      allow read: if resource.data.isActive == true || isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isOrderStockDecrement(resource.data, request.resource.data);
+    }
+
+    // Wholesale pricing: strictly restricted to approved dealers and admins
+    match /dealerPricing/{productId} {
+      allow read: if isAdmin() || isApprovedDealer();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Orders: strict schema, authoritative product pricing, and atomic stock decrement (max 4 line items)
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && hasUserDoc()
+        && request.resource.data.keys().hasAll([
+          'orderNumber', 'userId', 'userRole', 'customerSnapshot',
+          'items', 'totalAmount', 'status', 'paymentMethod',
+          'paymentStatus', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'orderNumber', 'userId', 'userRole', 'customerSnapshot',
+          'items', 'totalAmount', 'status', 'paymentMethod',
+          'paymentStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.orderNumber is string
+        && request.resource.data.orderNumber.size() >= 8
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.paymentStatus == 'pending'
+        && request.resource.data.paymentMethod in ['cod', 'upi_manual', 'bank_transfer']
+        && request.resource.data.userRole in ['customer', 'dealer']
+        && request.resource.data.userRole == userData().role
+        && (request.resource.data.userRole != 'dealer' || userData().dealerStatus == 'approved')
+        && request.resource.data.customerSnapshot is map
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 4
+        && uniqueOrderProductIds(request.resource.data.items)
+        && allOrderItemsValid(request.resource.data.items, orderId)
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount == expectedOrderTotal(request.resource.data.items);
+
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Service requests: customers can create pending requests and read own; admins manage status
+    match /serviceRequests/{requestId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && hasUserDoc()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Instagram automation logs: admin read-only; written by n8n via Service Account
+    match /socialPostLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+  }
+}

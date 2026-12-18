@@ -1,0 +1,658 @@
+{
+  "name": "AquaPure Daily AI Instagram Product Poster",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily-10am-ist",
+      "name": "Daily 10:00 AM IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [180, 240]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger-test",
+      "name": "Manual Trigger (Dry-Run Test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [180, 420]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "projectId": "={{ $env.FIREBASE_PROJECT_ID || 'aquapure-29984' }}",
+        "collection": "products",
+        "returnAll": true
+      },
+      "id": "firestore-get-products",
+      "name": "Fetch Active Products",
+      "type": "n8n-nodes-base.googleFirebaseCloudFirestore",
+      "typeVersion": 1.1,
+      "position": [440, 240],
+      "credentials": {
+        "googleFirebaseCloudFirestoreOAuth2Api": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "AquaPure Firebase Service Account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "projectId": "={{ $env.FIREBASE_PROJECT_ID || 'aquapure-29984' }}",
+        "collection": "socialPostLogs",
+        "returnAll": true
+      },
+      "id": "firestore-get-logs",
+      "name": "Fetch Social Post Logs",
+      "type": "n8n-nodes-base.googleFirebaseCloudFirestore",
+      "typeVersion": 1.1,
+      "position": [680, 240],
+      "credentials": {
+        "googleFirebaseCloudFirestoreOAuth2Api": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "AquaPure Firebase Service Account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const products = $('Fetch Active Products').all().map(i => i.json);\nconst logs = $('Fetch Social Post Logs').all().map(i => i.json);\n\nconst istDate = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Kolkata',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n}).format(new Date());\n\nconst alreadyPostedToday = logs.some((log) => {\n  if (log.status !== 'success' || log.mode !== 'live' || !log.postedAt) return false;\n  const logDate = new Intl.DateTimeFormat('en-CA', {\n    timeZone: 'Asia/Kolkata',\n    year: 'numeric',\n    month: '2-digit',\n    day: '2-digit',\n  }).format(new Date(log.postedAt));\n  return logDate === istDate;\n});\n\nif (alreadyPostedToday) {\n  return [{ json: { skipExecution: true, reason: `Live post already published for ${istDate} (Asia/Kolkata).` } }];\n}\n\nconst activeInStock = products.filter((p) => p.isActive === true && Number(p.stock) > 0);\nif (activeInStock.length === 0) {\n  return [{ json: { skipExecution: true, reason: 'No active, in-stock products available in Firestore.' } }];\n}\n\nconst lastPostedByProduct = new Map();\nfor (const log of logs) {\n  if (log.status !== 'success' || !log.productId || !log.postedAt) continue;\n  const prev = lastPostedByProduct.get(log.productId);\n  if (!prev || String(log.postedAt) > prev) {\n    lastPostedByProduct.set(log.productId, String(log.postedAt));\n  }\n}\n\nconst sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();\nconst notRecentlyPosted = activeInStock.filter((p) => {\n  const id = p.id || p.sku;\n  const last = lastPostedByProduct.get(id);\n  return !last || last < sevenDaysAgoIso;\n});\n\nconst pool = notRecentlyPosted.length > 0 ? notRecentlyPosted : activeInStock;\npool.sort((a, b) => {\n  const aLast = lastPostedByProduct.get(a.id || a.sku) || '';\n  const bLast = lastPostedByProduct.get(b.id || b.sku) || '';\n  if (aLast !== bLast) return aLast.localeCompare(bLast);\n  return String(a.id || a.name).localeCompare(String(b.id || b.name));\n});\n\nconst selected = pool[0];\nconst productId = selected.id || selected.sku;\nconst dryRun = $env.AQUAPURE_IG_DRY_RUN !== 'false';\n\nreturn [{\n  json: {\n    skipExecution: false,\n    dryRun,\n    istDate,\n    productId,\n    product: {\n      id: productId,\n      name: selected.name,\n      brand: selected.brand || 'AquaPure',\n      category: selected.category || 'RO',\n      description: selected.description || '',\n      price: Number(selected.price || 0),\n      originalPrice: selected.originalPrice || null,\n      imageUrl: selected.imageUrl || '',\n      technology: selected.technology || '',\n      storageCapacity: selected.storageCapacity || '',\n      warranty: selected.warranty || '',\n      features: Array.isArray(selected.features) ? selected.features : [],\n      stock: Number(selected.stock || 0),\n    },\n  },\n}];"
+      },
+      "id": "select-eligible-product",
+      "name": "Select Eligible Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 240]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-skip",
+              "leftValue": "={{ $json.skipExecution }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-should-proceed",
+      "name": "Should Post Today?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1140, 240]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: `Write an engaging, accurate Instagram caption (max 150 words) + 8 relevant hashtags for this water purifier product. Use ONLY the provided facts—do not invent certifications or specs.\\n\\nProduct: ${$json.product.name}\\nBrand: ${$json.product.brand}\\nCategory: ${$json.product.category}\\nPrice: INR ${$json.product.price}\\nTechnology: ${$json.product.technology}\\nCapacity: ${$json.product.storageCapacity}\\nWarranty: ${$json.product.warranty}\\nFeatures: ${$json.product.features.join(', ')}\\nDescription: ${$json.product.description}` }] }] }) }}"
+      },
+      "id": "gemini-generate-caption",
+      "name": "Generate Caption (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1380, 160],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AI_IMAGE_ENDPOINT || 'https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ instances: [{ prompt: `Clean modern studio product photography of ${$('Select Eligible Product').item.json.product.name} (${$('Select Eligible Product').item.json.product.category}), minimalist kitchen counter with subtle water droplets, soft daylight, no text or watermarks, square 1:1 composition` }], parameters: { sampleCount: 1, aspectRatio: '1:1' } }) }}"
+      },
+      "id": "ai-generate-image",
+      "name": "Generate Promotional Image (AI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1620, 160],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 4000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.cloudinary.com/v1_1/{{ $env.CLOUDINARY_CLOUD_NAME }}/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file",
+              "value": "={{ $json.predictions && $json.predictions[0] && $json.predictions[0].bytesBase64Encoded ? 'data:image/png;base64,' + $json.predictions[0].bytesBase64Encoded : $('Select Eligible Product').item.json.product.imageUrl }}"
+            },
+            {
+              "name": "upload_preset",
+              "value": "={{ $env.CLOUDINARY_UPLOAD_PRESET }}"
+            },
+            {
+              "name": "folder",
+              "value": "aquapure-social"
+            }
+          ]
+        }
+      },
+      "id": "host-public-image",
+      "name": "Host Image at Public HTTPS URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1860, 160],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const selection = $('Select Eligible Product').item.json;\nconst geminiData = $('Generate Caption (Gemini)').item.json;\nconst hostData = $input.first().json;\n\nconst captionText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()\n  || `${selection.product.name} — Pure water, better living. Available now on AquaPure for INR ${selection.product.price}. #AquaPure #WaterPurifier #CleanWater`;\n\nconst candidateUrl = hostData?.secure_url || selection.product.imageUrl || '';\nconst hasPublicHttpsImage = typeof candidateUrl === 'string' && candidateUrl.startsWith('https://');\n\nreturn [{\n  json: {\n    productId: selection.productId,\n    productName: selection.product.name,\n    caption: captionText,\n    imageUrl: hasPublicHttpsImage ? candidateUrl : '',\n    hasPublicHttpsImage,\n    dryRun: selection.dryRun,\n    postedAt: new Date().toISOString(),\n  },\n}];"
+      },
+      "id": "prepare-ig-payload",
+      "name": "Prepare Instagram Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 160]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-live-mode",
+              "leftValue": "={{ $json.dryRun }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-https-image",
+              "leftValue": "={{ $json.hasPublicHttpsImage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-live-publish",
+      "name": "Live Publish Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2340, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.IG_GRAPH_BASE_URL || 'https://graph.facebook.com/v22.0') + '/' + $env.IG_USER_ID + '/media' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.META_IG_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ image_url: $json.imageUrl, caption: $json.caption }) }}"
+      },
+      "id": "ig-create-container",
+      "name": "Create IG Media Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2580, 60],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "wait-ig-processing",
+      "name": "Wait for IG Media Ingestion",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2800, 60]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.IG_GRAPH_BASE_URL || 'https://graph.facebook.com/v22.0') + '/' + $json.id + '?fields=status_code' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.META_IG_ACCESS_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "ig-check-status",
+      "name": "Check IG Container Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3020, 60],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.IG_GRAPH_BASE_URL || 'https://graph.facebook.com/v22.0') + '/' + $env.IG_USER_ID + '/media_publish' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.META_IG_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ creation_id: $('Create IG Media Container').item.json.id }) }}"
+      },
+      "id": "ig-publish-media",
+      "name": "Publish IG Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3240, 60],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "projectId": "={{ $env.FIREBASE_PROJECT_ID || 'aquapure-29984' }}",
+        "collection": "socialPostLogs",
+        "columns": "productId,productName,caption,igMediaId,status,mode,imageUrl,postedAt"
+      },
+      "id": "firestore-log-live-success",
+      "name": "Log Live Success to Firestore",
+      "type": "n8n-nodes-base.googleFirebaseCloudFirestore",
+      "typeVersion": 1.1,
+      "position": [3480, 60],
+      "credentials": {
+        "googleFirebaseCloudFirestoreOAuth2Api": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "AquaPure Firebase Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $('Prepare Instagram Payload').item.json;\nreturn [{\n  json: {\n    productId: payload.productId,\n    productName: payload.productName,\n    caption: payload.caption,\n    igMediaId: null,\n    status: 'success',\n    mode: 'dry_run',\n    imageUrl: payload.imageUrl,\n    postedAt: payload.postedAt,\n  },\n}];"
+      },
+      "id": "build-dryrun-log",
+      "name": "Build Dry-Run Log Entry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2580, 280]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "projectId": "={{ $env.FIREBASE_PROJECT_ID || 'aquapure-29984' }}",
+        "collection": "socialPostLogs",
+        "columns": "productId,productName,caption,igMediaId,status,mode,imageUrl,postedAt"
+      },
+      "id": "firestore-log-dryrun",
+      "name": "Log Dry-Run to Firestore",
+      "type": "n8n-nodes-base.googleFirebaseCloudFirestore",
+      "typeVersion": 1.1,
+      "position": [2820, 280],
+      "credentials": {
+        "googleFirebaseCloudFirestoreOAuth2Api": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "AquaPure Firebase Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const selection = $('Select Eligible Product').item?.json || {};\nconst err = $input.first()?.json?.error || $input.first()?.json || {};\nreturn [{\n  json: {\n    productId: selection.productId || 'unknown',\n    productName: selection.product?.name || 'Unknown Product',\n    caption: '',\n    igMediaId: null,\n    status: 'failed',\n    mode: selection.dryRun ? 'dry_run' : 'live',\n    errorMessage: err.message || JSON.stringify(err).slice(0, 400),\n    postedAt: new Date().toISOString(),\n  },\n}];"
+      },
+      "id": "build-failure-log",
+      "name": "Build Failure Log Entry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2820, 460]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "projectId": "={{ $env.FIREBASE_PROJECT_ID || 'aquapure-29984' }}",
+        "collection": "socialPostLogs",
+        "columns": "productId,productName,caption,igMediaId,status,mode,errorMessage,postedAt"
+      },
+      "id": "firestore-log-failure",
+      "name": "Log Failure to Firestore",
+      "type": "n8n-nodes-base.googleFirebaseCloudFirestore",
+      "typeVersion": 1.1,
+      "position": [3060, 460],
+      "credentials": {
+        "googleFirebaseCloudFirestoreOAuth2Api": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "AquaPure Firebase Service Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 10:00 AM IST": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger (Dry-Run Test)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Active Products": {
+      "main": [
+        [
+          {
+            "node": "Fetch Social Post Logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Social Post Logs": {
+      "main": [
+        [
+          {
+            "node": "Select Eligible Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Eligible Product": {
+      "main": [
+        [
+          {
+            "node": "Should Post Today?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Post Today?": {
+      "main": [
+        [
+          {
+            "node": "Generate Caption (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Generate Caption (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Generate Promotional Image (AI)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Promotional Image (AI)": {
+      "main": [
+        [
+          {
+            "node": "Host Image at Public HTTPS URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Host Image at Public HTTPS URL": {
+      "main": [
+        [
+          {
+            "node": "Prepare Instagram Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Instagram Payload": {
+      "main": [
+        [
+          {
+            "node": "Live Publish Enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Live Publish Enabled?": {
+      "main": [
+        [
+          {
+            "node": "Create IG Media Container",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Dry-Run Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create IG Media Container": {
+      "main": [
+        [
+          {
+            "node": "Wait for IG Media Ingestion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for IG Media Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Check IG Container Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check IG Container Status": {
+      "main": [
+        [
+          {
+            "node": "Publish IG Media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish IG Media": {
+      "main": [
+        [
+          {
+            "node": "Log Live Success to Firestore",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Log Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dry-Run Log Entry": {
+      "main": [
+        [
+          {
+            "node": "Log Dry-Run to Firestore",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Failure Log Entry": {
+      "main": [
+        [
+          {
+            "node": "Log Failure to Firestore",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
