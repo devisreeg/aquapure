@@ -12,11 +12,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { Order } from '@aquapure/shared';
 import { StatusBanner } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import type { AppStackParamList } from '../navigation/types';
 import { subscribeToOrderById } from '../services/orderService';
 import { colors, radii, spacing } from '../theme/tokens';
 import { formatPriceINR } from '../utils/catalog';
 import {
+  formatEstimatedDelivery,
   formatOrderStatusLabel,
   getOrderTrackingTimeline,
   STATUS_BADGE_STYLES,
@@ -25,10 +27,15 @@ import {
 type Props = NativeStackScreenProps<AppStackParamList, 'OrderDetails'>;
 
 export function OrderDetailsScreen({ navigation, route }: Props) {
+  const { user } = useAuth();
   const { orderId, initialOrder } = route.params;
+  const authorizedInitialOrder =
+    initialOrder && (!user?.uid || initialOrder.userId === user.uid)
+      ? initialOrder
+      : null;
 
-  const [order, setOrder] = useState<Order | null>(initialOrder ?? null);
-  const [loading, setLoading] = useState(!initialOrder);
+  const [order, setOrder] = useState<Order | null>(authorizedInitialOrder);
+  const [loading, setLoading] = useState(!authorizedInitialOrder);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,14 +47,19 @@ export function OrderDetailsScreen({ navigation, route }: Props) {
         setError(null);
       },
       (msg) => {
+        setOrder(null);
         setError(msg);
         setLoading(false);
-      }
+      },
+      user?.uid
     );
     return unsubscribe;
-  }, [orderId]);
+  }, [orderId, user?.uid]);
 
   const timeline = order ? getOrderTrackingTimeline(order.status) : null;
+  const estimatedDeliveryLabel = order
+    ? formatEstimatedDelivery(order.estimatedDelivery)
+    : null;
   const badge = order
     ? STATUS_BADGE_STYLES[order.status] ?? STATUS_BADGE_STYLES.pending
     : STATUS_BADGE_STYLES.pending;
@@ -105,6 +117,18 @@ export function OrderDetailsScreen({ navigation, route }: Props) {
                 year: 'numeric',
               })}
             </Text>
+            {estimatedDeliveryLabel ? (
+              <View style={styles.estimatedDeliveryRow}>
+                <Ionicons
+                  name="calendar-outline"
+                  size={15}
+                  color={colors.aquaDark}
+                />
+                <Text style={styles.estimatedDeliveryText}>
+                  Estimated Delivery: {estimatedDeliveryLabel}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.card}>
@@ -161,8 +185,12 @@ export function OrderDetailsScreen({ navigation, route }: Props) {
                           {step.label}
                         </Text>
                         {step.current ? (
-                          <Text style={styles.currentTag}>Current Status</Text>
-                        ) : null}
+                          <Text style={styles.currentTag}>Current Stage</Text>
+                        ) : step.completed ? (
+                          <Text style={styles.completedTag}>Completed</Text>
+                        ) : (
+                          <Text style={styles.pendingTag}>Pending</Text>
+                        )}
                       </View>
                     </View>
                   );
@@ -211,6 +239,18 @@ export function OrderDetailsScreen({ navigation, route }: Props) {
                 {order.customerSnapshot.address.pincode}
               </Text>
             </View>
+            {order.courierName ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Courier Partner</Text>
+                <Text style={styles.infoValue}>{order.courierName}</Text>
+              </View>
+            ) : null}
+            {order.trackingNumber ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Tracking Number</Text>
+                <Text style={styles.infoValue}>{order.trackingNumber}</Text>
+              </View>
+            ) : null}
             {order.notes ? (
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Notes</Text>
@@ -252,6 +292,22 @@ const styles = StyleSheet.create({
   orderNumber: { fontSize: 16, fontWeight: '800', color: colors.navyDeep },
   orderIdText: { marginTop: 2, fontSize: 11, color: colors.slate400 },
   dateText: { marginTop: spacing.xs, fontSize: 12, color: colors.slate500 },
+  estimatedDeliveryRow: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.skyTint,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    alignSelf: 'flex-start',
+  },
+  estimatedDeliveryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.navyDeep,
+  },
   statusBadge: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
   statusText: { fontSize: 11, fontWeight: '700' },
   sectionTitle: { fontSize: 15, fontWeight: '700', color: colors.navyDeep, marginBottom: spacing.md },
@@ -288,6 +344,8 @@ const styles = StyleSheet.create({
   stepLabelActive: { color: colors.navyDeep },
   stepLabelInactive: { color: colors.slate400 },
   currentTag: { marginTop: 2, fontSize: 11, fontWeight: '700', color: colors.aquaDark },
+  completedTag: { marginTop: 2, fontSize: 11, fontWeight: '600', color: colors.successText },
+  pendingTag: { marginTop: 2, fontSize: 11, fontWeight: '500', color: colors.slate400 },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm, gap: spacing.sm },
   itemName: { fontSize: 14, fontWeight: '600', color: colors.navyDeep },
   itemMeta: { fontSize: 12, color: colors.slate500 },

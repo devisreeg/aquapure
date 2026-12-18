@@ -10,8 +10,8 @@ export interface TrackingStepState {
 
 const STEP_LABELS: Record<(typeof ORDER_TRACKING_STEPS)[number], string> = {
   pending: 'Order Placed',
-  confirmed: 'Confirmed',
-  processing: 'Processing',
+  confirmed: 'Order Confirmed',
+  processing: 'Processing / Packed',
   shipped: 'Shipped',
   out_for_delivery: 'Out for Delivery',
   delivered: 'Delivered',
@@ -33,7 +33,31 @@ export function normalizeOrderStatus(status: OrderStatus): OrderStatus {
 }
 
 export function formatOrderStatusLabel(status: OrderStatus): string {
+  if (status === 'processing') {
+    return 'PROCESSING / PACKED';
+  }
   return status.replace(/_/g, ' ').toUpperCase();
+}
+
+export function formatEstimatedDelivery(
+  estimatedDelivery?: string | null
+): string | null {
+  if (!estimatedDelivery || typeof estimatedDelivery !== 'string') {
+    return null;
+  }
+  const trimmed = estimatedDelivery.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  return parsed.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 export function getOrderTrackingTimeline(status: OrderStatus): {

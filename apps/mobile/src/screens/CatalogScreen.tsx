@@ -12,11 +12,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CategoryFilterKey } from '@aquapure/shared';
+import { BottomNavBar } from '../components/BottomNavBar';
 import { CategoryFilterBar } from '../components/CategoryFilterBar';
 import { ProductCard } from '../components/ProductCard';
 import { SearchBar } from '../components/SearchBar';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
 import { useProducts } from '../hooks/useProducts';
 import type { AppStackParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -26,7 +26,6 @@ type Props = NativeStackScreenProps<AppStackParamList, 'Catalog'>;
 
 export function CatalogScreen({ navigation }: Props) {
   const { user } = useAuth();
-  const { totalQuantity } = useCart();
   const { products, loading, error, retry } = useProducts();
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilterKey>('ALL');
@@ -64,51 +63,6 @@ export function CatalogScreen({ navigation }: Props) {
                 Hi, {displayName}
               </Text>
             </View>
-          </View>
-
-          <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => navigation.navigate('OrderHistory')}
-              accessibilityRole="button"
-              accessibilityLabel="My Orders"
-              style={({ pressed }) => [
-                styles.iconActionButton,
-                pressed && styles.iconActionPressed,
-              ]}
-            >
-              <Ionicons name="receipt-outline" size={20} color={colors.white} />
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate('Cart')}
-              accessibilityRole="button"
-              accessibilityLabel={`Shopping Cart, ${totalQuantity} items`}
-              style={({ pressed }) => [
-                styles.iconActionButton,
-                pressed && styles.iconActionPressed,
-              ]}
-            >
-              <Ionicons name="cart-outline" size={20} color={colors.white} />
-              {totalQuantity > 0 ? (
-                <View style={styles.cartBadge} testID="cart-badge">
-                  <Text style={styles.cartBadgeText}>
-                    {totalQuantity > 99 ? '99+' : totalQuantity}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate('Account')}
-              accessibilityRole="button"
-              accessibilityLabel="My Account"
-              style={({ pressed }) => [
-                styles.iconActionButton,
-                pressed && styles.iconActionPressed,
-              ]}
-            >
-              <Ionicons name="person-outline" size={20} color={colors.white} />
-            </Pressable>
           </View>
         </View>
 
@@ -193,6 +147,7 @@ export function CatalogScreen({ navigation }: Props) {
           }
         />
       )}
+      <BottomNavBar activeTab="Catalog" />
     </SafeAreaView>
   );
 }
@@ -249,42 +204,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.skySoft,
     opacity: 0.9,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flexShrink: 0,
-  },
-  iconActionButton: {
-    width: 44,
-    height: 44,
-    borderRadius: radii.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconActionPressed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  cartBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.aquaPrimary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  cartBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.white,
   },
   filterSection: {
     paddingTop: spacing.xs,

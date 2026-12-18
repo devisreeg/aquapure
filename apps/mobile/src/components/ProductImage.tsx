@@ -11,8 +11,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductCategory } from '@aquapure/shared';
 import { colors, radii } from '../theme/tokens';
+import { LOCAL_PRODUCT_IMAGES } from './productImageMap';
 
 interface ProductImageProps {
+  productId?: string;
   imageUrl?: string;
   category: ProductCategory;
   size?: 'thumb' | 'card' | 'hero';
@@ -29,20 +31,27 @@ const CATEGORY_ICON_MAP: Record<ProductCategory, keyof typeof Ionicons.glyphMap>
 };
 
 export function ProductImage({
+  productId,
   imageUrl,
   category,
   size = 'card',
   style,
 }: ProductImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [hasRemoteError, setHasRemoteError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
   const trimmedUrl = imageUrl?.trim() ?? '';
-  const showImage = trimmedUrl.length > 0 && !hasError;
+  const localImage = productId ? LOCAL_PRODUCT_IMAGES[productId] : undefined;
+  const imageSource =
+    trimmedUrl && !hasRemoteError ? { uri: trimmedUrl } : localImage;
+  const showImage = Boolean(imageSource) && !hasError;
 
   useEffect(() => {
     setHasError(false);
-    setIsLoading(trimmedUrl.length > 0);
-  }, [trimmedUrl]);
+    setHasRemoteError(false);
+    setIsLoading(Boolean(trimmedUrl || localImage));
+  }, [trimmedUrl, productId]);
 
   const iconSize = size === 'hero' ? 64 : size === 'card' ? 38 : 26;
 
@@ -51,13 +60,17 @@ export function ProductImage({
       {showImage ? (
         <>
           <Image
-            source={{ uri: trimmedUrl }}
+            source={imageSource!}
             style={styles.image}
             resizeMode="cover"
             onLoadStart={() => setIsLoading(true)}
             onLoadEnd={() => setIsLoading(false)}
             onError={() => {
-              setHasError(true);
+              if (trimmedUrl && !hasRemoteError && localImage) {
+                setHasRemoteError(true);
+              } else {
+                setHasError(true);
+              }
               setIsLoading(false);
             }}
             accessibilityLabel={`${category} product image`}

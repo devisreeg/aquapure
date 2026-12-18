@@ -189,15 +189,15 @@ describe('Customer Checkout & Order Flows', () => {
       }
     );
 
-    const { getByText, getByLabelText } = await render(<App />);
+    const { getByText, getByLabelText, getByTestId } = await render(<App />);
 
     await waitFor(
-      () => expect(getByLabelText('Shopping Cart, 1 items')).toBeTruthy(),
+      () => expect(getByTestId('bottom-nav-cart')).toBeTruthy(),
       { timeout: 5000 }
     );
 
-    // Go to Cart -> Checkout
-    fireEvent.press(getByLabelText('Shopping Cart, 1 items'));
+    // Go to Cart -> Checkout via bottom navigation bar
+    fireEvent.press(getByTestId('bottom-nav-cart'));
     await waitFor(() => expect(getByText('Proceed to Checkout')).toBeTruthy());
     fireEvent.press(getByText('Proceed to Checkout'));
 

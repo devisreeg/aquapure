@@ -30,6 +30,7 @@ export function ProductCard({ product, onPress }: ProductCardProps) {
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
       <ProductImage
+        productId={product.id}
         imageUrl={product.imageUrl}
         category={product.category}
         size="card"

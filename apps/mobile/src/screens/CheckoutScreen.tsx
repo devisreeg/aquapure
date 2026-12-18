@@ -29,6 +29,47 @@ import {
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Checkout'>;
 
+type CheckoutPaymentOptionId = 'cod' | 'upi' | 'card' | 'net_banking';
+
+interface PaymentMethodOption {
+  id: CheckoutPaymentOptionId;
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  available: boolean;
+}
+
+const PAYMENT_METHOD_OPTIONS: readonly PaymentMethodOption[] = [
+  {
+    id: 'cod',
+    title: 'Cash on Delivery (COD)',
+    subtitle: 'Pay with cash or UPI at your doorstep upon delivery.',
+    icon: 'cash-outline',
+    available: true,
+  },
+  {
+    id: 'upi',
+    title: 'UPI',
+    subtitle: 'GPay, PhonePe, Paytm (Gateway integration pending)',
+    icon: 'qr-code-outline',
+    available: false,
+  },
+  {
+    id: 'card',
+    title: 'Credit / Debit Cards',
+    subtitle: 'Visa, Mastercard, RuPay (Gateway integration pending)',
+    icon: 'card-outline',
+    available: false,
+  },
+  {
+    id: 'net_banking',
+    title: 'Net Banking',
+    subtitle: 'All major Indian banks (Gateway integration pending)',
+    icon: 'business-outline',
+    available: false,
+  },
+] as const;
+
 export function CheckoutScreen({ navigation }: Props) {
   const { user } = useAuth();
   const { items, clearCart } = useCart();
@@ -44,6 +85,8 @@ export function CheckoutScreen({ navigation }: Props) {
   const [state, setState] = useState(user?.address?.state || '');
   const [pincode, setPincode] = useState(user?.address?.pincode || '');
   const [notes, setNotes] = useState('');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] =
+    useState<CheckoutPaymentOptionId>('cod');
 
   const [fieldErrors, setFieldErrors] = useState<CheckoutValidationErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -90,6 +133,13 @@ export function CheckoutScreen({ navigation }: Props) {
 
     if (items.length === 0) {
       setSubmitError('Your cart is empty. Add products before checking out.');
+      return;
+    }
+
+    if (selectedPaymentMethod !== 'cod') {
+      setSubmitError(
+        'Online payment gateway and server-side verification are not yet enabled. Please select Cash on Delivery (COD) to place your order.'
+      );
       return;
     }
 
@@ -349,25 +399,106 @@ export function CheckoutScreen({ navigation }: Props) {
             </View>
           </View>
 
-          <View style={styles.paymentCard}>
-            <Ionicons name="cash-outline" size={20} color={colors.aquaDark} />
-            <View style={styles.paymentInfo}>
-              <Text style={styles.paymentTitle}>Pay on Delivery</Text>
-              <Text style={styles.paymentSubtitle}>
-                Payment status starts as Pending. Online payment (Razorpay Test Mode)
-                will be added in a later phase.
-              </Text>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Payment Method</Text>
+
+            <View style={styles.paymentOptionsList}>
+              {PAYMENT_METHOD_OPTIONS.map((option) => {
+                const isSelected = selectedPaymentMethod === option.id;
+                return (
+                  <Pressable
+                    key={option.id}
+                    testID={`payment-option-${option.id}`}
+                    onPress={() => {
+                      setSelectedPaymentMethod(option.id);
+                      setSubmitError(null);
+                    }}
+                    disabled={submitting}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected }}
+                    style={[
+                      styles.paymentOptionRow,
+                      isSelected && styles.paymentOptionRowSelected,
+                    ]}
+                  >
+                    <View style={styles.paymentOptionIcon}>
+                      <Ionicons
+                        name={option.icon}
+                        size={20}
+                        color={isSelected ? colors.aquaDark : colors.slate500}
+                      />
+                    </View>
+                    <View style={styles.paymentOptionContent}>
+                      <View style={styles.paymentOptionHeader}>
+                        <Text style={styles.paymentOptionTitle}>
+                          {option.title}
+                        </Text>
+                        <View
+                          style={[
+                            styles.paymentOptionBadge,
+                            option.available
+                              ? styles.paymentBadgeAvailable
+                              : styles.paymentBadgePending,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.paymentOptionBadgeText,
+                              option.available
+                                ? styles.paymentBadgeTextAvailable
+                                : styles.paymentBadgeTextPending,
+                            ]}
+                          >
+                            {option.available ? 'Available' : 'Coming Soon'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.paymentOptionSubtitle}>
+                        {option.subtitle}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={
+                        isSelected
+                          ? 'radio-button-on'
+                          : 'radio-button-off-outline'
+                      }
+                      size={20}
+                      color={isSelected ? colors.aquaDark : colors.slate400}
+                    />
+                  </Pressable>
+                );
+              })}
             </View>
+
+            {selectedPaymentMethod !== 'cod' ? (
+              <View style={styles.gatewayNotice} testID="online-payment-notice">
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={colors.aquaDark}
+                />
+                <Text style={styles.gatewayNoticeText}>
+                  Online payments require a live payment gateway and server-side
+                  signature verification. Switch to Cash on Delivery (COD) to
+                  complete your order now.
+                </Text>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
       <View style={styles.bottomBar}>
         <PrimaryButton
-          title={`Place Order • ${formatPriceINR(totals.totalAmount)}`}
+          title={
+            selectedPaymentMethod === 'cod'
+              ? `Place Order • ${formatPriceINR(totals.totalAmount)}`
+              : 'Select COD to Place Order'
+          }
           onPress={handlePlaceOrder}
           loading={submitting}
-          disabled={items.length === 0}
+          disabled={items.length === 0 || selectedPaymentMethod !== 'cod'}
         />
       </View>
     </SafeAreaView>
@@ -555,6 +686,89 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontSize: 11,
     color: colors.slate500,
+  },
+  paymentOptionsList: {
+    gap: spacing.sm,
+  },
+  paymentOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: colors.slate200,
+    backgroundColor: colors.white,
+  },
+  paymentOptionRowSelected: {
+    borderColor: colors.aquaPrimary,
+    backgroundColor: colors.skyTint,
+  },
+  paymentOptionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.md,
+    backgroundColor: colors.skySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paymentOptionContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  paymentOptionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  paymentOptionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.navyDeep,
+  },
+  paymentOptionBadge: {
+    borderRadius: radii.full,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  paymentBadgeAvailable: {
+    backgroundColor: colors.successBg,
+  },
+  paymentBadgePending: {
+    backgroundColor: '#FEF3C7',
+  },
+  paymentOptionBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  paymentBadgeTextAvailable: {
+    color: colors.successText,
+  },
+  paymentBadgeTextPending: {
+    color: '#B45309',
+  },
+  paymentOptionSubtitle: {
+    marginTop: 2,
+    fontSize: 12,
+    color: colors.slate500,
+  },
+  gatewayNotice: {
+    marginTop: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: colors.skySoft,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.aquaPrimary,
+  },
+  gatewayNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.navyDeep,
   },
   bottomBar: {
     backgroundColor: colors.white,

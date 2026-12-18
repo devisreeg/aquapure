@@ -110,6 +110,7 @@ export function ProductDetailsScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <ProductImage
+          productId={product.id}
           imageUrl={product.imageUrl}
           category={product.category}
           size="hero"

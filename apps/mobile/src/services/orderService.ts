@@ -260,6 +260,18 @@ function mapOrderDoc(
       ? data.paymentStatus
       : 'pending') as Order['paymentStatus'],
     notes: typeof data.notes === 'string' ? data.notes : undefined,
+    estimatedDelivery:
+      data.estimatedDelivery || data.estimatedDeliveryDate
+        ? parseTimestamp(data.estimatedDelivery ?? data.estimatedDeliveryDate)
+        : null,
+    courierName:
+      typeof data.courierName === 'string' && data.courierName.trim()
+        ? data.courierName.trim()
+        : null,
+    trackingNumber:
+      typeof data.trackingNumber === 'string' && data.trackingNumber.trim()
+        ? data.trackingNumber.trim()
+        : null,
     createdAt: parseTimestamp(data.createdAt),
     updatedAt: parseTimestamp(data.updatedAt),
   };
@@ -303,7 +315,8 @@ export function subscribeToCustomerOrders(
 export function subscribeToOrderById(
   orderId: string,
   onData: (order: Order | null) => void,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  expectedUserId?: string
 ): () => void {
   return onSnapshot(
     doc(db, 'orders', orderId),
@@ -312,7 +325,16 @@ export function subscribeToOrderById(
         onData(null);
         return;
       }
-      onData(mapOrderDoc(snapshot.id, snapshot.data() as Record<string, unknown>));
+      const mapped = mapOrderDoc(
+        snapshot.id,
+        snapshot.data() as Record<string, unknown>
+      );
+      if (expectedUserId && mapped.userId !== expectedUserId) {
+        onData(null);
+        onError('Access denied for this order.');
+        return;
+      }
+      onData(mapped);
     },
     (error) => {
       const code =

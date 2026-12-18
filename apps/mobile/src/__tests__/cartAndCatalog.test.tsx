@@ -206,7 +206,7 @@ describe('AquaPure Catalog & Cart Flows', () => {
       expect.stringContaining('"quantity":2')
     );
 
-    // Open Cart and verify subtotal & quantity controls
+    // Open Cart from ProductDetailsScreen and verify subtotal & quantity controls
     fireEvent.press(getByLabelText('Shopping Cart, 2 items'));
     await waitFor(() => {
       expect(getByText('Shopping Cart')).toBeTruthy();

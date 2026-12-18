@@ -2,6 +2,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BottomNavBar } from '../components/BottomNavBar';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ProductImage } from '../components/ProductImage';
 import { useCart } from '../context/CartContext';
@@ -60,6 +61,7 @@ export function CartScreen({ navigation }: Props) {
           return (
             <View style={styles.cartCard}>
               <ProductImage
+                productId={item.product.id}
                 imageUrl={item.product.imageUrl}
                 category={item.product.category}
                 size="thumb"
@@ -160,6 +162,7 @@ export function CartScreen({ navigation }: Props) {
           />
         </View>
       ) : null}
+      <BottomNavBar activeTab="Cart" />
     </SafeAreaView>
   );
 }

@@ -10,6 +10,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+import { BottomNavBar } from '../components/BottomNavBar';
 import { useOrders } from '../hooks/useOrders';
 import type { AppStackParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -132,6 +133,7 @@ export function OrderHistoryScreen({ navigation }: Props) {
           }
         />
       )}
+      <BottomNavBar activeTab="OrderHistory" />
     </SafeAreaView>
   );
 }

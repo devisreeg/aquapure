@@ -94,6 +94,7 @@ export function WishlistScreen({ navigation }: Props) {
             return (
               <View style={styles.card}>
                 <ProductImage
+                  productId={item.productId}
                   imageUrl={liveProduct?.imageUrl ?? item.imageUrl}
                   category={item.category}
                   size="thumb"
